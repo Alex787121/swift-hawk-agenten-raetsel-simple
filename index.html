@@ -1,0 +1,185 @@
+<!doctype html>
+<html lang="de">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Swift & Hawk — Cyberagenten (Vollversion)</title>
+<style>
+:root{--bg:#071022;--card:#0f2433;--accent:#12b3ff;--muted:#9fb6c8}
+*{box-sizing:border-box}body{margin:0;font-family:Inter,Arial,sans-serif;background:linear-gradient(180deg,#02101a,#071022);color:#e8f6fb;padding:18px}
+.container{max-width:980px;margin:0 auto}
+.header{display:flex;gap:12px;align-items:center;margin-bottom:16px}
+.logo{width:68px;height:68px;border-radius:12px;background:linear-gradient(135deg,var(--accent),#7be3ff);display:flex;align-items:center;justify-content:center;color:#04202c;font-weight:900}
+.card{background:var(--card);padding:14px;border-radius:12px;margin-bottom:12px;box-shadow:0 12px 30px rgba(0,0,0,0.5)}
+.progress{display:flex;gap:8px;margin-bottom:10px;flex-wrap:wrap}
+.dot{width:12px;height:12px;border-radius:99px;background:rgba(255,255,255,0.05)}
+.dot.done{background:#33d08a}
+.mission{display:none;padding:12px;border-radius:8px;background:rgba(255,255,255,0.02);margin-bottom:10px}
+input[type=text]{width:100%;padding:8px;border-radius:8px;border:1px solid rgba(255,255,255,0.06);background:transparent;color:inherit}
+button{padding:8px 12px;border-radius:8px;border:0;background:var(--accent);color:#04202c;font-weight:700;cursor:pointer}
+.small{color:var(--muted);font-size:13px}
+.leaderboard-row{display:grid;grid-template-columns:1fr 80px 150px;gap:8px;padding:6px 0;border-bottom:1px solid rgba(255,255,255,0.02)}
+.center{text-align:center}
+.hide{display:none}
+.hint{background:rgba(255,255,255,0.02);padding:8px;border-radius:8px;margin-top:8px;color:var(--muted)}
+.header-right{margin-left:auto;text-align:right}
+.topbar{display:flex;gap:8px;align-items:center;justify-content:space-between}
+.points{font-weight:800;color:#ffd166}
+</style>
+</head>
+<body>
+<div class="container">
+  <div class="header card">
+    <div style="display:flex;gap:12px;align-items:center">
+      <div class="logo">S&H</div>
+      <div>
+        <h1 style="margin:0">Swift & Hawk — Cyberagenten</h1>
+        <div class="small">10 Missionen • Niveau: 8. Klasse • Mischform: Logik, Codes, Mathe</div>
+      </div>
+    </div>
+    <div class="header-right">
+      <div class="small">QR zur Seite:</div>
+      <img src="assets/qr_github_pages.png" alt="QR" style="width:88px;height:88px;border-radius:8px">
+    </div>
+  </div>
+
+  <div class="card" id="loginCard">
+    <h2>Agenten-Login</h2>
+    <p>Gib deinen Codenamen ein. Er wird gespeichert (LocalStorage). Für die Online-Bestenliste aktiviere Firebase und setze die Option.</p>
+    <input id="agentName" placeholder="AgentinMila">
+    <div style="margin-top:8px">
+      <label><input type="checkbox" id="useFirebase"> Aktiv: Online-Bestenliste (Firebase, optional)</label>
+    </div>
+    <div style="margin-top:10px">
+      <button onclick="startRun()">Start Missionen</button>
+      <button onclick="clearName()" style="margin-left:8px;background:#e06f6f">Name löschen</button>
+    </div>
+    <p class="small">Tipp: Der Timer startet beim Start, die Punkte addieren sich pro Mission.</p>
+  </div>
+
+  <div class="card hide" id="gameCard">
+    <div class="topbar">
+      <div><strong id="greet">Agent</strong></div>
+      <div class="small">Zeit: <span id="timer">00:00</span></div>
+      <div class="points small">Punkte: <span id="points">0</span></div>
+    </div>
+    <div class="progress" id="dots"></div>
+
+    <div id="missions"></div>
+
+    <div style="margin-top:12px" class="center">
+      <button id="finishBtn" class="hide" onclick="finishRun()">Alle Missionen geschafft — Ergebnis speichern</button>
+    </div>
+  </div>
+
+  <div class="card">
+    <h2>Bestenliste</h2>
+    <div style="display:flex;gap:8px;align-items:center;margin-bottom:8px">
+      <button onclick="loadLeaderboard()">Aktualisieren</button>
+      <div class="small">Kombiniert lokale und (falls aktiviert) Online-Ergebnisse.</div>
+    </div>
+    <div id="leaderboard"></div>
+  </div>
+
+  <div class="card small">
+    <strong>Hinweise</strong>
+    <ul>
+      <li>Die Antworten werden clientseitig geprüft (JavaScript). Das ist für Schulzwecke genug — für mehr Sicherheit wäre ein Server‑Check nötig.</li>
+      <li>Beim Einsatz von Firebase werden nur Name, Zeit, Punkte und Datum gespeichert.</li>
+    </ul>
+  </div>
+</div>
+
+<!-- audio -->
+<audio id="sound-ok" src="assets/ok.wav"></audio>
+<audio id="sound-wrong" src="assets/wrong.wav"></audio>
+<audio id="sound-complete" src="assets/complete.wav"></audio>
+
+<script>
+// ===== Missions (10) =====
+// Mixed types: Caesar, Sequence, Acrostic, Binary, Anagram, Math, Silben, Riddle, Morse, Final
+const missions = [
+  {id:1,title:'Caesar‑Chiffre', prompt:"Entschlüssele: 'Mjqqt' (Verschiebung: 5).", hint:'Jeder Buchstabe wurde um +5 verschoben.', check:(a)=>a==='hello', dev:'hello'},
+  {id:2,title:'Zahlenfolge', prompt:'Welche Zahl kommt als nächstes? 2,4,8,16, ?', hint:'Muster: Verdopplung.', check:(a)=>a==='32', dev:'32'},
+  {id:3,title:'Akrostichon', prompt:"Erste Buchstaben: 'Sicherheit Handelt Immer Nach Prinzipien' → Wort?", hint:'Nimm die Anfangsbuchstaben.', check:(a)=>a==='shin', dev:'shin'},
+  {id:4,title:'Binär zu Text', prompt:'Binär: 01100011 01101111 01100100 01100101', hint:'ASCII → kleingeschriebene Buchstaben.', check:(a)=>a==='code', dev:'code'},
+  {id:5,title:'Anagramm', prompt:"Aus 'TISFW' ein englisches Wort bilden.", hint:'Es ist ein englisches, kurzes Wort.', check:(a)=>a==='swift', dev:'swift'},
+  {id:6,title:'Flächeninhalt', prompt:'Rechteck: Seiten 7 und 5. Flächeninhalt?', hint:'Länge × Breite', check:(a)=>a==='35', dev:'35'},
+  {id:7,title:'Silbenrätsel', prompt:'flink + Raubvogel = ? (zwei Silben zusammen)', hint:'Denke an den Buchtitel', check:(a)=>a==='swift', dev:'swift'},
+  {id:8,title:'Rätsel', prompt:'Ich habe Schlüssel, aber keine Tür. Was bin ich?', hint:'Sichert Informationen.', check:(a)=>a==='code', dev:'code'},
+  {id:9,title:'Morse', prompt:"Morse: '... --- ...' → Was bedeutet das?", hint:'Rettungsruf.', check:(a)=>a==='sos', dev:'sos'},
+  {id:10,title:'Final', prompt:'Setze die Codewörter 1–4 zusammen (mit Leerzeichen).', hint:'Wort1 Wort2 Wort3 Wort4', check:(a)=>a==='hello 32 shin code', dev:'hello 32 shin code'}
+];
+
+let agent='', current=0, startTime=0, timerInterval=null, points=0;
+
+function el(id){return document.getElementById(id)}
+function secToStr(n){const mm=Math.floor(n/60);const ss=n%60;return String(mm).padStart(2,'0')+':'+String(ss).padStart(2,'0')}
+function play(id){const s=el(id); if(s) try{s.currentTime=0; s.play()}catch(e){}}
+
+function renderMissions(){
+  const c=el('missions'); c.innerHTML='';
+  missions.forEach((m,idx)=>{
+    const w=document.createElement('div'); w.className='mission'; w.id='m-'+m.id;
+    w.innerHTML = `<h3>Mission ${m.id} — ${m.title}</h3>
+      <div class="small">${m.prompt}</div>
+      <div class="hint">${m.hint}</div>
+      <input type="text" id="in-${m.id}" placeholder="Antwort eingeben">
+      <div style="margin-top:8px"><button onclick="tryMission(${m.id})">Prüfen</button></div>
+      <div id="res-${m.id}" class="small" style="margin-top:6px"></div>`;
+    c.appendChild(w);
+  });
+  const dots=el('dots'); dots.innerHTML=''; for(let i=0;i<missions.length;i++){const d=document.createElement('div'); d.className='dot'; d.id='dot-'+(i+1); dots.appendChild(d)} updateUI();
+}
+
+function updateUI(){
+  missions.forEach((m,idx)=>{
+    const node = el('m-'+m.id);
+    if(idx<=current) node.style.display='block'; else node.style.display='none';
+    const dot = el('dot-'+(idx+1)); if(idx<current) dot.classList.add('done'); else dot.classList.remove('done');
+  });
+  if(current>=missions.length) el('finishBtn').classList.remove('hide'); else el('finishBtn').classList.add('hide');
+}
+
+function startTimer(){ startTime=Date.now(); timerInterval=setInterval(()=>{ const diff=Math.max(0,Date.now()-startTime); el('timer').innerText = secToStr(Math.floor(diff/1000)); },250) }
+function stopTimer(){ if(timerInterval) clearInterval(timerInterval); timerInterval=null }
+
+function saveName(n){ localStorage.setItem('agentName', n) }
+function clearName(){ localStorage.removeItem('agentName'); alert('Name gelöscht'); location.reload() }
+
+function startRun(){ const n = el('agentName').value.trim(); if(!n){ alert('Bitte Codenamen eingeben'); return } agent=n; saveName(agent); el('greet').innerText='Agent '+agent; el('loginCard').classList.add('hide'); el('gameCard').classList.remove('hide'); renderMissions(); startTimer() }
+
+function tryMission(id){
+  const m = missions.find(x=>x.id===id); const user = (el('in-'+id).value||'').toString().toLowerCase().replace(/[^\w\s]/g,'').replace(/\s+/g,' ').trim(); const res = el('res-'+id);
+  if(m.check(user)){
+    play('sound-ok');
+    res.innerHTML='<span style="color:#33d08a">✓ Richtig</span>';
+    points += 10;
+    current = Math.max(current, id);
+    if(id < missions.length) current = id; else current = missions.length;
+    updateUI();
+    el('points').innerText = points;
+    if(current>=missions.length){ stopTimer(); play('sound-complete'); el('finishBtn').classList.remove('hide') }
+  } else {
+    play('sound-wrong');
+    res.innerHTML='<span style="color:#ff9b9b">Falsch — nochmal probieren.</span>';
+  }
+}
+
+function finishRun(){ stopTimer(); const timeText = el('timer').innerText; const parts = timeText.split(':'); const seconds = parseInt(parts[0])*60 + parseInt(parts[1]); const payload = { name: agent, time: seconds, timeText: timeText, points: points, date: new Date().toISOString() };
+  if(window.FIREBASE_CONFIG && el('useFirebase').checked && typeof submitScoreOnline==='function'){ submitScoreOnline(payload).then(()=>{ alert('Ergebnis online gespeichert'); }).catch(e=>{ console.error(e); saveLocalScore(payload); alert('Fehler online — lokal gespeichert') }); } else { saveLocalScore(payload); alert('Ergebnis lokal gespeichert') } loadLeaderboard() }
+
+function saveLocalScore(payload){ const key='sh_scores'; const arr = JSON.parse(localStorage.getItem(key)||'[]'); arr.push(payload); arr.sort((a,b)=>{ if(a.time!==b.time) return a.time-b.time; return b.points-a.points }); localStorage.setItem(key, JSON.stringify(arr.slice(0,100))) }
+
+async function loadLeaderboard(){ const container = el('leaderboard'); container.innerHTML=''; let online=[]; if(window.FIREBASE_CONFIG && el('useFirebase').checked && typeof fetchOnlineScores==='function'){ try{ online = await fetchOnlineScores() }catch(e){ console.warn('online load failed',e) } } const local = JSON.parse(localStorage.getItem('sh_scores')||'[]'); const merged = (online.concat(local)).slice(0,200); merged.sort((a,b)=>{ if(a.time!==b.time) return a.time-b.time; return b.points-a.points }); const top=merged.slice(0,20); if(top.length===0){ container.innerHTML='<div class="small">Noch keine Ergebnisse.</div>'; return } const head=document.createElement('div'); head.className='leaderboard-row'; head.innerHTML='<div class="lb-head">Name</div><div class="lb-head center">Zeit</div><div class="lb-head center">Datum</div>'; container.appendChild(head); top.forEach((s,idx)=>{ const row=document.createElement('div'); row.className='leaderboard-row'; row.innerHTML = `<div>${idx+1}. ${escapeHtml(s.name||'unbekannt')}</div><div class="center">${s.timeText||secToStr(s.time)}</div><div class="center small">${(new Date(s.date)).toLocaleString()}</div>`; container.appendChild(row) }) }
+
+function escapeHtml(s){ return String(s).replace(/[&<>"']/g, c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":"&#39;"}[c])) }
+async function submitScoreOnline(payload){ if(!window.firebase) throw new Error('Firebase not loaded'); const db = firebase.firestore(); await db.collection('scores').add(payload) }
+async function fetchOnlineScores(){ if(!window.firebase) throw new Error('Firebase not loaded'); const db = firebase.firestore(); const snap = await db.collection('scores').orderBy('time','asc').limit(100).get(); const out=[]; snap.forEach(d=>out.push(d.data())); return out }
+
+(function(){ if(window.FIREBASE_CONFIG){ const s1=document.createElement('script'); s1.src='https://www.gstatic.com/firebasejs/8.10.0/firebase-app.js'; document.head.appendChild(s1); const s2=document.createElement('script'); s2.src='https://www.gstatic.com/firebasejs/8.10.0/firebase-firestore.js'; document.head.appendChild(s2); s2.onload = ()=>{ try{ firebase.initializeApp(window.FIREBASE_CONFIG); console.log('Firebase ready') }catch(e){console.error(e)} } } })();
+
+window.addEventListener('load', ()=>{ const n = localStorage.getItem('agentName'); if(n) el('agentName').value = n; renderMissions(); loadLeaderboard() });
+</script>
+</body>
+</html>
